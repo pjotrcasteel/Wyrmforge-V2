@@ -2,8 +2,14 @@
 set -euo pipefail
 
 # APK was already built by the preceding workflow step; do not rebuild it inside the emulator.
-apk="$(find frontends/native/probes/Wyrmforge.V2.NativeProbe.Android/bin/Debug -type f -name '*.apk' -print -quit)"
-test -n "$apk" || { echo "No compiled native Android APK"; exit 1; }
+apkdir="frontends/native/probes/Wyrmforge.V2.NativeProbe.Android/bin/Debug/net10.0-android/android-x64"
+apk="$(find "$apkdir" -maxdepth 1 -type f -name '*-Signed.apk' -print -quit)"
+test -n "$apk" || { echo "No signed native Android APK in $apkdir"; exit 1; }
+
+# Verify the debug certificate before attempting installation.
+apksigner="$(find "${ANDROID_HOME:?ANDROID_HOME is required}/build-tools" -type f -name apksigner | sort | tail -n 1)"
+test -n "$apksigner" || { echo "Android SDK apksigner missing"; exit 1; }
+"$apksigner" verify --print-certs "$apk"
 
 adb wait-for-device
 adb install -r "$apk"
