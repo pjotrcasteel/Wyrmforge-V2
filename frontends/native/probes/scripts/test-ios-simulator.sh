@@ -19,24 +19,28 @@ raise SystemExit('No available iOS simulator')
 PY
 )"
 
+launch_pid=""
 diagnostics() {
   echo "N00 iOS simulator diagnostics for $device" > /tmp/n00-ios-simulator-diagnostics.txt
   xcrun simctl list devices booted >> /tmp/n00-ios-simulator-diagnostics.txt 2>&1 || true
   xcrun simctl spawn "$device" log show --last 4m --style compact \
     --predicate 'eventMessage CONTAINS "Wyrmforge" OR process CONTAINS "NativeProbe"' \
     >> /tmp/n00-ios-simulator-diagnostics.txt 2>&1 || true
+  cat /tmp/n00-ios-launch-console.txt >> /tmp/n00-ios-simulator-diagnostics.txt 2>&1 || true
+  find "$HOME/Library/Logs/DiagnosticReports" -type f -mmin -15 -name "*.ips" -exec cat {} \; >> /tmp/n00-ios-simulator-diagnostics.txt 2>&1 || true
   xcrun simctl io "$device" screenshot /tmp/n00-ios-simulator-screenshot.png >> /tmp/n00-ios-simulator-diagnostics.txt 2>&1 || true
 }
-trap 'result=$?; if [ "$result" -ne 0 ]; then diagnostics; fi' EXIT
+trap 'result=$?; if [ "$result" -ne 0 ]; then diagnostics; fi; if [ -n "$launch_pid" ]; then kill "$launch_pid" 2>/dev/null || true; fi' EXIT
 
 xcrun simctl boot "$device" || true
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
-xcrun simctl launch "$device" com.wyrmforge.v2.n00probe.ios
+xcrun simctl launch --terminate-running-process --console "$device" com.wyrmforge.v2.n00probe.ios > /tmp/n00-ios-launch-console.txt 2>&1 &
+launch_pid=$!
 
 container="$(xcrun simctl get_app_container "$device" com.wyrmforge.v2.n00probe.ios data)"
 receipt=""
-for attempt in $(seq 1 25); do
+for attempt in $(seq 1 60); do
   if test -f "$container/Documents/wyrmforge-n00-probe.txt"; then
     receipt="$(cat "$container/Documents/wyrmforge-n00-probe.txt")"
     break
